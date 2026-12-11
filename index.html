@@ -464,6 +464,7 @@ function endGame(){
   $('finalScore').textContent=score;
   $('bestLine').textContent = (score>=b && score>0 ? 'sugar cubes · new best!' : `sugar cubes · best ${b}`);
   submitted=false; myEntry=null;
+  if(!REC){ try{ fetch(SB_URL+'/rest/v1/plays',{method:'POST',keepalive:true,headers:{...SB_H,Prefer:'return=minimal'},body:JSON.stringify({score})}).catch(()=>{}); }catch(e){} }
   $('nameIn').value=savedName(); $('submitBtn').disabled=false; $('submitBtn').textContent='Save';
   $('nameRow').style.display = score>0 ? 'flex' : 'none';
   $('lbList').innerHTML='<li class="msg">Loading…</li>';
