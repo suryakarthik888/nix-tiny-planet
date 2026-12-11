@@ -7,7 +7,12 @@
 <style>
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
   html,body{height:100%;overflow:hidden;background:#8fc7e8;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#13202b;touch-action:none;user-select:none;-webkit-user-select:none}
-  body{background:linear-gradient(180deg,#6fb6e6 0%,#a9d8f0 55%,#f4e3c8 100%)}
+  body{background:linear-gradient(180deg,#6fb6e6 0%,#a9d8f0 55%,#f4e3c8 100%);transition:background .6s}
+  body.night{background:linear-gradient(180deg,#070d22 0%,#14204a 55%,#3a2f5e 100%)}
+  body.night .credit{color:rgba(255,255,255,.5)}
+  .seg{display:flex;background:#eef3f6;border-radius:12px;padding:4px;margin-bottom:12px}
+  .seg button{flex:1;border:0;background:transparent;border-radius:9px;padding:9px;font:inherit;font-weight:700;font-size:14px;color:#6a7d8c;cursor:pointer}
+  .seg button.on{background:#fff;color:#13202b;box-shadow:0 1px 4px rgba(0,0,0,.12)}
   canvas{display:block;position:fixed;inset:0}
   .hud{position:fixed;top:max(14px,env(safe-area-inset-top));left:0;right:0;display:flex;justify-content:space-between;padding:0 16px;pointer-events:none;z-index:5;opacity:0;transition:opacity .3s}
   .hud.on{opacity:1}
@@ -67,6 +72,7 @@
     <div class="tag">Plate I · Nix</div>
     <h1>Nix's Tiny Planet</h1>
     <p class="sub">Nix is hungry. Fly around the planet and grab as many sugar cubes as you can in 30 seconds. Golden ones are worth 3. Watch out for trees.</p>
+    <div class="seg" id="modeSeg"><button data-m="day">☀️ Day</button><button data-m="night">🌙 Night</button></div>
     <button class="btn primary" id="playBtn">Play</button>
     <div class="hint">Hold left / right side of the screen to steer · ← → on keyboard</div>
   </div>
@@ -93,6 +99,7 @@ import { RoomEnvironment } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/exam
 
 // ---------- setup ----------
 const REC = new URLSearchParams(location.search).has('rec');
+let NIGHT=false;
 const TGT = +(new URLSearchParams(location.search).get('tgt')||0);
 { const sd=new URLSearchParams(location.search).get('seed'); if(sd){ let t=(+sd)>>>0; Math.random=function(){ t+=0x6D2B79F5; let r=Math.imul(t^t>>>15,1|t); r^=r+Math.imul(r^r>>>7,61|r); return ((r^r>>>14)>>>0)/4294967296; }; } }
 const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, preserveDrawingBuffer:REC});
@@ -107,10 +114,11 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 300);
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+scene.environment = envTex;
 scene.fog = new THREE.Fog(0xbfe2f3, 22, 70);
 
-scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6b5a3a, 0.8));
+const hemi=new THREE.HemisphereLight(0xdff2ff, 0x6b5a3a, 0.8); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.6);
 sun.position.set(20, 30, 15);
 sun.castShadow = true;
@@ -317,6 +325,7 @@ function placeSpark(s){
   s.dir=d; s.phase=Math.random()*6.28;
   const gold = Math.random()<0.15; s.value = gold?3:1;
   s.core.material.color.set(gold?0xf2a93b:0xffffff); s.core.material.emissive.set(gold?0x6b3a00:0x3a3a3a);
+  tintSpark(s);
   s.glow.material.map = gold?pTex:yTex; s.glow.material.needsUpdate=true;
   s.group.scale.setScalar(gold?1.25:1);
   s.group.visible=true;
@@ -343,6 +352,54 @@ let ti=0, trailAcc=0;
 function burst(pos, tex){
   for(let i=0;i<12;i++){ const p=parts[pi++%parts.length]; p.sp.position.copy(pos); p.sp.material.map=tex; p.v.copy(randomUnit()).multiplyScalar(2+Math.random()*2); p.life=.6; p.sp.visible=true; }
 }
+
+// ---------- night mode ----------
+const stars = (()=>{ const n=1100, pos=new Float32Array(n*3), v=new THREE.Vector3();
+  for(let i=0;i<n;i++){ v.set(Math.random()*2-1,Math.random()*2-1,Math.random()*2-1).normalize().multiplyScalar(85+Math.random()*30); pos.set([v.x,v.y,v.z],i*3); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const m=new THREE.PointsMaterial({color:0xffffff,size:.45,sizeAttenuation:true,transparent:true,opacity:.9,fog:false,depthWrite:false});
+  const pts=new THREE.Points(g,m); pts.visible=false; scene.add(pts); return pts; })();
+const ffTex=glowTex('rgba(215,255,120,1)');
+const fireflies=[];
+for(let i=0;i<55;i++){
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:ffTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false}));
+  sp.scale.setScalar(.48); sp.visible=false; scene.add(sp);
+  fireflies.push({sp, dir:randomUnit(), axis:randomUnit(), alt:.35+Math.random()*1.5, sp_:.03+Math.random()*.05, ph:Math.random()*6.28, rate:1.5+Math.random()*2});
+}
+const nixLamp=new THREE.PointLight(0xffd9a0, 0, 3.2, 1.8); scene.add(nixLamp);
+function applyTheme(night){
+  NIGHT=night;
+  document.body.classList.toggle('night',night);
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',(b.dataset.m==='night')===night));
+  stars.visible=night; fireflies.forEach(f=>f.sp.visible=night);
+  if(night){
+    hemi.color.set(0x6b80c8); hemi.groundColor.set(0x0f1022); hemi.intensity=.42;
+    sun.color.set(0xaebfff); sun.intensity=.75;
+    scene.fog.color.set(0x0c1633); scene.fog.near=20; scene.fog.far=62;
+    atmo.material.uniforms.c.value.set(0x5560e0);
+    water.material.color.set(0x1b4b78);
+    cloudMat.color.set(0x3d4766); cloudMat.emissive.set(0x0a0e1c);
+    nixLamp.intensity=1.1; renderer.toneMappingExposure=1.0;
+    eyeMat.emissiveIntensity=1.6; scene.environment=null;
+  } else {
+    hemi.color.set(0xdff2ff); hemi.groundColor.set(0x6b5a3a); hemi.intensity=.8;
+    sun.color.set(0xfff0d0); sun.intensity=2.6;
+    scene.fog.color.set(0xbfe2f3); scene.fog.near=22; scene.fog.far=70;
+    atmo.material.uniforms.c.value.set(0x8fd0ff);
+    water.material.color.set(0x2b93c9);
+    cloudMat.color.set(0xffffff); cloudMat.emissive.set(0xb8c4cf);
+    nixLamp.intensity=0; renderer.toneMappingExposure=1.05;
+    eyeMat.emissiveIntensity=.7; scene.environment=envTex;
+  }
+  sparks.forEach(sk=>tintSpark(sk));
+  try{ localStorage.setItem('nixMode', night?'night':'day'); }catch(e){}
+}
+function tintSpark(sk){
+  const gold=sk.value>1;
+  sk.core.material.emissive.set(gold?(NIGHT?0xc26a00:0x6b3a00):(NIGHT?0xb9b9b9:0x3a3a3a));
+  sk.glow.scale.setScalar(NIGHT?1.35:.95);
+}
+document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>applyTheme(b.dataset.m==='night'));
 
 // ---------- audio ----------
 let actx=null, master=null, sfx=null, amb=null, muted=false, birdTimer=null;
@@ -534,6 +591,10 @@ $('nameIn').addEventListener('keyup',e=>e.stopPropagation());
 $('muteBtn').onclick=()=>{ initAudio(); setMuted(!muted); };
 if(REC) $('muteBtn').style.display='none';
 setMuted(muted);
+{ const qp=new URLSearchParams(location.search); let m=null; try{ m=localStorage.getItem('nixMode'); }catch(e){}
+  if(qp.has('night')) m='night'; else if(qp.has('day')) m='day';
+  if(!m){ const h=new Date().getHours(); m=(h>=19||h<6)?'night':'day'; }
+  applyTheme(m==='night'); }
 $('playBtn').onclick=startGame;
 $('againBtn').onclick=startGame;
 $('shareBtn').onclick=async()=>{
@@ -639,13 +700,20 @@ function step(dt){
   // clouds
   clouds.forEach(c=>{ const u=c.userData; u.d.applyAxisAngle(u.axis,u.sp*dt).normalize(); c.position.copy(u.d).multiplyScalar(u.alt); orientOn(c,u.d); });
 
+  if(NIGHT){
+    fireflies.forEach(ff=>{ ff.dir.applyAxisAngle(ff.axis, ff.sp_*dt).normalize();
+      ff.sp.position.copy(ff.dir).multiplyScalar(R+terrainH(ff.dir)+ff.alt+Math.sin(t*1.3+ff.ph)*.15);
+      const b=Math.max(0,Math.sin(t*ff.rate+ff.ph)); ff.sp.material.opacity=.15+.85*b*b; });
+    nixLamp.position.copy(nixWorld).addScaledVector(p,.4);
+    stars.rotation.y+=dt*.004;
+  }
   // sparks
   sparks.forEach(s=>{
     if(!s.group.visible) return;
     const h=ALT + Math.sin(t*2+s.phase)*.12;
     s.group.position.copy(s.dir).multiplyScalar(R+h);
     s.core.rotation.x+=dt*2; s.core.rotation.y+=dt*3;
-    s.glow.scale.setScalar(.85+Math.sin(t*5+s.phase)*.1);
+    s.glow.scale.setScalar((NIGHT?1.25:.85)+Math.sin(t*5+s.phase)*.1);
     if(state==='play' && s.group.position.distanceTo(nixWorld) < .62){
       score+=s.value; $('score').textContent=score;
       burst(s.group.position, s.value>1?pTex:yTex);
