@@ -28,6 +28,21 @@
   .hint{font-size:12px;color:#6a7d8c;margin-top:12px}
   .big{font-size:64px;font-weight:900;letter-spacing:-.04em;line-height:1}
   .best{font-size:13px;color:#6a7d8c;margin:6px 0 16px}
+  .namerow{display:flex;gap:8px;margin-bottom:10px}
+  .namerow input{flex:1;min-width:0;border:1.5px solid #d9e1e7;border-radius:12px;padding:12px;font-size:16px;font-weight:600;font-family:inherit;outline:none;background:#fff;color:#13202b}
+  .namerow input:focus{border-color:#13202b}
+  .namerow button{border:0;border-radius:12px;padding:0 16px;background:#13202b;color:#fff;font-weight:800;font-size:15px;font-family:inherit;cursor:pointer}
+  .namerow button:disabled{opacity:.5}
+  .lb{margin:4px 0 14px;text-align:left}
+  .lb h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#6a7d8c;margin-bottom:6px;text-align:center}
+  .lb ol{list-style:none;max-height:210px;overflow:auto}
+  .lb li{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:10px;font-size:15px}
+  .lb li:nth-child(odd){background:#f3f6f8}
+  .lb li.me{background:#fff1c7;font-weight:800}
+  .lb .rk{width:22px;color:#6a7d8c;font-weight:700;font-size:13px}
+  .lb .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lb .sc{font-weight:800}
+  .lb .msg{font-size:13px;color:#6a7d8c;text-align:center;padding:8px}
   .credit{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:rgba(19,32,43,.55);z-index:4;pointer-events:none}
   .zones{position:fixed;inset:0;z-index:3;display:none}
   .zones.on{display:flex}
@@ -60,6 +75,8 @@
     <div class="tag">Time's up</div>
     <div class="big" id="finalScore">0</div>
     <div class="best" id="bestLine">sugar cubes</div>
+    <div class="namerow" id="nameRow"><input id="nameIn" maxlength="16" placeholder="Your name or @handle" autocomplete="off"><button id="submitBtn">Save</button></div>
+    <div class="lb" id="lb"><h3>Leaderboard</h3><ol id="lbList"><li class="msg">Loading…</li></ol></div>
     <button class="btn primary" id="shareBtn">Share my score</button>
     <button class="btn ghost" id="againBtn">Play again</button>
   </div>
@@ -365,9 +382,66 @@ function endGame(){
   const b=Math.max(best(),score); setBest(b);
   $('finalScore').textContent=score;
   $('bestLine').textContent = (score>=b && score>0 ? 'sugar cubes · new best!' : `sugar cubes · best ${b}`);
+  submitted=false; myEntry=null;
+  $('nameIn').value=savedName(); $('submitBtn').disabled=false; $('submitBtn').textContent='Save';
+  $('nameRow').style.display = score>0 ? 'flex' : 'none';
+  $('lbList').innerHTML='<li class="msg">Loading…</li>';
+  loadBoard();
   $('end').classList.remove('hide');
   beep(440,.25,'triangle',.1);
 }
+// ---------- leaderboard (Supabase) ----------
+const SB_URL='https://foebpatlhdqtjkeojnwi.supabase.co';
+const SB_KEY='sb_publishable_7JRQW3gFhgvj7BLjJ_eZwQ__ZJw80qF';
+const SB_H={apikey:SB_KEY,'Content-Type':'application/json'};
+let submitted=false, myEntry=null;
+function savedName(){ try{return localStorage.getItem('nixName')||'';}catch(e){return '';} }
+function saveName(n){ try{localStorage.setItem('nixName',n);}catch(e){} }
+function cleanName(n){ return (n||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,16); }
+async function loadBoard(){
+  const list=$('lbList');
+  if(REC){ return; }
+  try{
+    const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch(SB_URL+'/rest/v1/scores?select=name,score,created_at&order=score.desc,created_at.asc&limit=10',{headers:SB_H,signal:ctl.signal});
+    clearTimeout(tm);
+    if(!r.ok) throw new Error(r.status);
+    const rows=await r.json();
+    list.textContent='';
+    if(!rows.length){ const li=document.createElement('li'); li.className='msg'; li.textContent='No scores yet. Be the first!'; list.append(li); return; }
+    let marked=false;
+    rows.forEach((row,i)=>{
+      const li=document.createElement('li');
+      const isMe = myEntry && !marked && row.name===myEntry.name && row.score===myEntry.score;
+      if(isMe){ li.className='me'; marked=true; }
+      const rk=document.createElement('span'); rk.className='rk'; rk.textContent=(i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1));
+      const nm=document.createElement('span'); nm.className='nm'; nm.textContent=row.name;
+      const sc=document.createElement('span'); sc.className='sc'; sc.textContent=row.score;
+      li.append(rk,nm,sc); list.append(li);
+    });
+    if(myEntry && !marked){ const li=document.createElement('li'); li.className='msg'; li.textContent=`You: ${myEntry.score}. Not in the top 10 yet, play again!`; list.append(li); }
+  }catch(e){
+    list.textContent=''; const li=document.createElement('li'); li.className='msg'; li.textContent="Couldn't load the leaderboard right now."; list.append(li);
+  }
+}
+async function submitScore(){
+  if(submitted) return;
+  const name=cleanName($('nameIn').value);
+  if(!name){ $('nameIn').focus(); return; }
+  saveName(name);
+  const btn=$('submitBtn'); btn.disabled=true; btn.textContent='…';
+  try{
+    const r=await fetch(SB_URL+'/rest/v1/scores',{method:'POST',headers:{...SB_H,Prefer:'return=minimal'},body:JSON.stringify({name,score})});
+    if(!r.ok) throw new Error(r.status);
+    submitted=true; myEntry={name,score};
+    $('nameRow').style.display='none';
+    await loadBoard();
+  }catch(e){ btn.disabled=false; btn.textContent='Retry'; }
+}
+$('submitBtn').onclick=submitScore;
+$('nameIn').addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='Enter') submitScore(); });
+$('nameIn').addEventListener('keyup',e=>e.stopPropagation());
+
 $('playBtn').onclick=startGame;
 $('againBtn').onclick=startGame;
 $('shareBtn').onclick=async()=>{
@@ -550,7 +624,7 @@ function step(dt){
   renderer.render(scene,camera);
 }
 if(!REC) requestAnimationFrame(frame);
-window.__nix = {get state(){return state}, startGame, get score(){return score}, get bonks(){return bonks}, step};
+window.__nix = {get state(){return state}, startGame, get score(){return score}, get bonks(){return bonks}, step, _end(n){score=n; endGame();}};
 </script>
 </body>
 </html>
